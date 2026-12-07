@@ -5,8 +5,52 @@ from typing import Optional, List
 import datetime
 import json
 import os
+from pathlib import Path
 import re
 from sm_database import get_connection, init_db
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def export_tasks_json(path: Optional[str] = None) -> tuple[str, int]:
+    """Write pending active_actions for independent or active campaigns to tasks.json."""
+    conn = get_connection()
+    c = conn.cursor()
+    rows = [
+        dict(r)
+        for r in c.execute(
+            "SELECT a.task, a.action, a.time FROM active_actions a "
+            "LEFT JOIN campaigns c ON a.campaign_slug = c.slug "
+            "WHERE COALESCE(a.status, '') != 'done' "
+            "AND (a.campaign_slug IS NULL OR TRIM(a.campaign_slug) = '' OR c.status = 'active') "
+            "ORDER BY a.time, a.id"
+        )
+    ]
+    conn.close()
+
+    out = []
+    for r in rows:
+        task_title = str(r["task"] or "").strip()
+        if not task_title:
+            continue
+        out.append({
+            "task": task_title,
+            "action": str(r["action"] or "").strip(),
+            "time": str(r["time"] or "").strip(),
+        })
+
+    override_path = path or os.environ.get("TASKS_JSON_PATH")
+    targets = (
+        [Path(override_path)]
+        if override_path
+        else [REPO_ROOT / "data" / "tasks.json", REPO_ROOT / "tasks.json"]
+    )
+    payload = json.dumps(out, indent=2, ensure_ascii=False) + "\n"
+    for target in targets:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(payload, encoding="utf-8")
+
+    return str(targets[0]), len(out)
 
 def extract_live_repo_description(repo_name: str) -> str:
     base_path = f"/home/pannet1/programs/github.com/pannet1/{repo_name}"
@@ -286,6 +330,7 @@ def create_action(item: ActionCreate):
     new_id = c.lastrowid
     conn.commit()
     conn.close()
+    export_tasks_json()
     return {"status": "created", "action_id": new_id, "campaign_slug": c_slug}
 
 class ActionUpdate(BaseModel):
@@ -309,6 +354,7 @@ def delete_action(action_id: int):
     c.execute("DELETE FROM active_actions WHERE id = ?", (action_id,))
     conn.commit()
     conn.close()
+    export_tasks_json()
     return {"status": "deleted", "action_id": action_id}
 
 @app.put("/api/actions/{action_id}", tags=["Field Actions"], summary="Update a field action")
@@ -348,11 +394,11 @@ def update_action(action_id: int, update: ActionUpdate):
     ))
     conn.commit()
     conn.close()
+    export_tasks_json()
     return {"status": "updated", "action_id": action_id, "campaign_slug": c_slug}
 
 @app.post("/api/actions/export")
 def export_actions():
-    from migrate_yaml import export_tasks_json
     path, n = export_tasks_json()
     return {"status": "exported", "count": n, "path": path}
 
@@ -471,6 +517,7 @@ def create_campaign(camp: CampaignCreate):
     """, (camp.slug, camp.name, camp.start_date, camp.end_date, camp.target_revenue, camp.status, camp.repo, camp.module, camp.persona_slug, camp.rationale))
     conn.commit()
     conn.close()
+    export_tasks_json()
     return {"status": "ok", "campaign": camp.dict()}
 
 class CampaignUpdate(BaseModel):
@@ -526,6 +573,7 @@ def update_campaign(slug: str, update: CampaignUpdate):
     ))
     conn.commit()
     conn.close()
+    export_tasks_json()
     return {"status": "ok", "campaign_slug": slug, "target_revenue": new_target}
 
 class CampaignTargetUpdate(BaseModel):
@@ -557,6 +605,7 @@ def agree_campaign(slug: str):
     c.execute("UPDATE campaigns SET status = 'active' WHERE slug = ?", (slug,))
     conn.commit()
     conn.close()
+    export_tasks_json()
     return {"status": "active", "campaign_slug": slug}
 
 @app.post("/api/campaigns/{slug}/disagree")
@@ -571,6 +620,7 @@ def disagree_campaign(slug: str):
     c.execute("UPDATE campaigns SET status = 'disagreed' WHERE slug = ?", (slug,))
     conn.commit()
     conn.close()
+    export_tasks_json()
     return {"status": "disagreed", "campaign_slug": slug}
 
 @app.post("/api/campaigns/{slug}/complete")
@@ -585,6 +635,7 @@ def complete_campaign(slug: str):
     c.execute("UPDATE campaigns SET status = 'completed' WHERE slug = ?", (slug,))
     conn.commit()
     conn.close()
+    export_tasks_json()
     return {"status": "completed", "campaign_slug": slug}
 
 # ---------------------------------------------------------
@@ -1496,11 +1547,6 @@ async function submitNewAction() {{
   if (r.ok) {{
     location.reload();
   }}
-}}
-async function exportTasks() {{
-  const r = await fetch(API_BASE + '/api/actions/export', {{method: 'POST'}});
-  const j = await r.json();
-  alert(j.status + ': ' + j.count + ' tasks → ' + j.path);
 }}
 </script>
 </body></html>"""
