@@ -79,8 +79,8 @@ def redirect_agent_hub():
 
 @app.get("/api/agent/summary")
 def agent_summary(
-    month: Optional[int] = Query(None, description="Month (1-12). If omitted, defaults to latest month with data."),
-    year: Optional[int] = Query(None, description="Year (e.g. 2026). If omitted, defaults to latest year with data."),
+    month: Optional[int] = Query(None, description="Month (1-12). If omitted, defaults to current month."),
+    year: Optional[int] = Query(None, description="Year (e.g. 2026). If omitted, defaults to current year."),
     format: str = Query("json", description="Output format: 'json' or 'markdown'"),
 ):
     """
@@ -652,7 +652,7 @@ async def index(
     # 1. period="all" -> All Time statement total
     # 2. period="YYYY-MM" -> specific statement month
     # 3. month & year explicitly passed -> specific statement month
-    # 4. Default: latest statement month (monthly basis)
+    # 4. Default: current calendar month (monthly basis)
     is_all_time = False
     if period:
         p_clean = str(period).strip().lower()
@@ -691,18 +691,27 @@ async def index(
         }
     else:
         if month is None or year is None:
-            if available_periods:
-                month = available_periods[0]["month"]
-                year = available_periods[0]["year"]
-            else:
-                now = datetime.now()
+            now = datetime.now()
+            if month is None:
                 month = now.month
+            if year is None:
                 year = now.year
 
         current_month = month
         current_year = year
         current_period = f"{year}-{month:02d}"
         current_date = datetime(year, month, 1).strftime("%B %Y")
+
+        # Ensure the selected/current period appears in available_periods for dropdown and prev/next navigation
+        if not any(p["year"] == year and p["month"] == month for p in available_periods):
+            available_periods.append({
+                "year": int(year),
+                "month": int(month),
+                "val": current_period,
+                "label": current_date,
+                "count": 0,
+            })
+            available_periods.sort(key=lambda x: (x["year"], x["month"]), reverse=True)
         active_df = df[
             (df["Tran Date"].dt.month == month) & (df["Tran Date"].dt.year == year)
         ].copy()

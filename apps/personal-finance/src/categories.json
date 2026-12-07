@@ -3,15 +3,15 @@
     "budget": 10000.0,
     "is_income": 0
   },
-  "Home": {
+  "Useful_items": {
     "budget": 2000.0,
     "is_income": 0
   },
-  "Beverages": {
+  "Bad": {
     "budget": 3000.0,
     "is_income": 0
   },
-  "Eatables": {
+  "Food": {
     "budget": 6000.0,
     "is_income": 0
   },
@@ -24,8 +24,8 @@
     "is_income": 1
   },
   "Equities": {
-    "budget": 15000.0,
-    "is_income": 0
+    "budget": 2000.0,
+    "is_income": 1
   },
   "Loans": {
     "budget": 1600.0,

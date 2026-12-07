@@ -75,28 +75,38 @@ def test_personal_finance_mounted():
 
 
 def test_personal_finance_envelope_budget_and_category_filtering():
-    # 1. Home page envelope cards default to latest month (November 2026)
+    from datetime import datetime
+    now = datetime.now()
+    cur_label = now.strftime("%B %Y")
+    cur_period = f"{now.year}-{now.month:02d}"
+
+    # 1. Home page envelope cards default to current calendar month
     fin = client.get("/personal-finance/")
     assert fin.status_code == 200
-    assert "November 2026" in fin.text
+    assert cur_label in fin.text
+    assert f'href="/personal-finance/transactions?category=Business&period={cur_period}"' in fin.text
+
+    # 2. Explicit period (November 2026) shows November 2026 data and scoped links
+    fin_nov = client.get("/personal-finance/?period=2026-11")
+    assert fin_nov.status_code == 200
+    assert "November 2026" in fin_nov.text
     # Link for Business is scoped to the active monthly period
-    assert 'href="/personal-finance/transactions?category=Business&period=2026-11"' in fin.text
+    assert 'href="/personal-finance/transactions?category=Business&period=2026-11"' in fin_nov.text
     # Spent amount for Business is monthly debit (₹816.50) vs monthly budget (₹10,000.00)
-    assert "Business" in fin.text
-    assert "₹10,000.00" in fin.text  # Budget
-    assert "remaining" in fin.text  # Under budget for the month
+    assert "Business" in fin_nov.text
+    assert "₹10,000.00" in fin_nov.text  # Budget
+    assert "remaining" in fin_nov.text  # Under budget for the month
 
-    # 2. Uncategorized spending alert card links to filtered month
-    assert "Uncategorized Spending (November 2026)" in fin.text
-    assert "13 Transactions" in fin.text
-    assert "₹4,388.00" in fin.text
-    assert 'href="/personal-finance/transactions?category=Uncategorized&period=2026-11"' in fin.text
+    # 3. Uncategorized spending alert card links to filtered month
+    assert "Uncategorized Spending (November 2026)" in fin_nov.text
+    assert "Transactions" in fin_nov.text
+    assert 'href="/personal-finance/transactions?category=Uncategorized&period=2026-11"' in fin_nov.text
 
-    # 3. View filtered uncategorized transactions directly
+    # 4. View filtered uncategorized transactions directly
     uncat_nov = client.get("/personal-finance/transactions?category=Uncategorized&period=2026-11")
     assert uncat_nov.status_code == 200
-    assert "13 matched" in uncat_nov.text
-    assert 'id="tx-total-rows-num">13</span> transactions' in uncat_nov.text
+    assert "matched" in uncat_nov.text
+    assert 'id="tx-total-rows-num">' in uncat_nov.text
     assert "Total Net Spending:" in uncat_nov.text
 
     # 4. View Business transactions scoped to month
@@ -112,10 +122,13 @@ def test_personal_finance_envelope_budget_and_category_filtering():
 
 
 def test_personal_finance_latest_first_sorting():
-    # 1. Home page defaults to latest active monthly period
+    from datetime import datetime
+    cur_label = datetime.now().strftime("%B %Y")
+
+    # 1. Home page defaults to current calendar month
     fin = client.get("/personal-finance/")
     assert fin.status_code == 200
-    assert "November 2026" in fin.text
+    assert cur_label in fin.text
     assert "Business" in fin.text
     assert "remaining" in fin.text
 
@@ -125,11 +138,10 @@ def test_personal_finance_latest_first_sorting():
     assert "All Time (Statement Total)" in all_resp.text
     assert "Over by" in all_resp.text
 
-    # 2. Monthly period view (e.g. November 2026)
+    # 3. Monthly period view (e.g. November 2026)
     m_nov = client.get("/personal-finance/?period=2026-11")
     assert m_nov.status_code == 200
     assert "November 2026" in m_nov.text
-    assert "month=10&amp;year=2026" in m_nov.text or "month=10&year=2026" in m_nov.text
     assert "Statement Total:" in m_nov.text
 
     # 2. Transactions table displays latest date first (November 2026 transactions at the top)

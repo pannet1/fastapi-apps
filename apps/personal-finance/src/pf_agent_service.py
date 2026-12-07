@@ -165,7 +165,7 @@ def get_personal_finance_summary(
 ) -> Dict[str, Any]:
     """
     Computes agent-friendly summary of personal finance envelopes, cashflow, and spending.
-    If month/year is omitted, automatically finds the most recent active month with data.
+    If month/year is omitted, defaults to the current calendar month and year.
     """
     init_db(master_file)
     budgets = get_categories(categories_file)
@@ -203,15 +203,12 @@ def get_personal_finance_summary(
     df["Tran Date Parsed"] = pd.to_datetime(df["Tran Date"], dayfirst=True, errors="coerce")
     valid_dates = df["Tran Date Parsed"].dropna()
 
-    # Determine period
+    # Determine period (default to current calendar month/year)
     if month is None or year is None:
-        if not valid_dates.empty:
-            latest = valid_dates.max()
-            month = latest.month
-            year = latest.year
-        else:
-            now = datetime.now()
+        now = datetime.now()
+        if month is None:
             month = now.month
+        if year is None:
             year = now.year
 
     period_label = datetime(year, month, 1).strftime("%B %Y")
