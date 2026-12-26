@@ -1,6 +1,6 @@
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional, List
 import datetime
 import json
@@ -93,6 +93,9 @@ app = FastAPI(
 @app.on_event("startup")
 def startup():
     init_db()
+
+
+init_db()
 
 # ---------------------------------------------------------
 # API Routes
@@ -342,6 +345,28 @@ class ActionUpdate(BaseModel):
     campaign_slug: Optional[str] = None
     repo: Optional[str] = None
 
+def _sync_campaign_completion(c, campaign_slug: Optional[str]) -> Optional[str]:
+    """Auto-complete an active campaign once all its field actions are done."""
+    if not campaign_slug:
+        return None
+    c.execute("SELECT status FROM campaigns WHERE slug = ?", (campaign_slug,))
+    camp = c.fetchone()
+    if not camp or camp["status"] != "active":
+        return None
+    c.execute(
+        "SELECT COUNT(*) AS total, SUM(CASE WHEN status != 'done' THEN 1 ELSE 0 END) AS pending "
+        "FROM active_actions WHERE campaign_slug = ?",
+        (campaign_slug,),
+    )
+    counts = c.fetchone()
+    total = counts["total"] or 0
+    pending = counts["pending"] or 0
+    if total > 0 and pending == 0:
+        c.execute("UPDATE campaigns SET status = 'completed' WHERE slug = ?", (campaign_slug,))
+        return "completed"
+    return None
+
+
 @app.delete("/api/actions/{action_id}", tags=["Field Actions"], summary="Delete a field action")
 def delete_action(action_id: int):
     conn = get_connection()
@@ -351,11 +376,17 @@ def delete_action(action_id: int):
     if not row:
         conn.close()
         raise HTTPException(status_code=404, detail="Action not found")
+    c_slug = row["campaign_slug"]
     c.execute("DELETE FROM active_actions WHERE id = ?", (action_id,))
+    new_camp_status = _sync_campaign_completion(c, c_slug)
     conn.commit()
     conn.close()
     export_tasks_json()
-    return {"status": "deleted", "action_id": action_id}
+    res = {"status": "deleted", "action_id": action_id}
+    if new_camp_status:
+        res["campaign_status"] = new_camp_status
+    return res
+
 
 @app.put("/api/actions/{action_id}", tags=["Field Actions"], summary="Update a field action")
 def update_action(action_id: int, update: ActionUpdate):
@@ -392,10 +423,14 @@ def update_action(action_id: int, update: ActionUpdate):
         repo_val,
         action_id,
     ))
+    new_camp_status = _sync_campaign_completion(c, c_slug)
     conn.commit()
     conn.close()
     export_tasks_json()
-    return {"status": "updated", "action_id": action_id, "campaign_slug": c_slug}
+    res = {"status": "updated", "action_id": action_id, "campaign_slug": c_slug}
+    if new_camp_status:
+        res["campaign_status"] = new_camp_status
+    return res
 
 @app.post("/api/actions/export")
 def export_actions():
@@ -406,9 +441,10 @@ def export_actions():
 # Campaigns API (Decision Gate & Autonomous Performance Tracking)
 # ---------------------------------------------------------
 class CampaignCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     slug: str
     name: str
-    start_date: str
     end_date: str
     target_revenue: float
     status: str = "proposed"
@@ -507,22 +543,35 @@ def list_campaigns_performance():
         }
     }
 
-@app.post("/api/campaigns")
+@app.post("/api/campaigns", tags=["Campaigns"], summary="Propose a new campaign (create_date auto-set on creation)")
 def create_campaign(camp: CampaignCreate):
+    created_date = datetime.date.today().isoformat()
     conn = get_connection()
     c = conn.cursor()
     c.execute("""
-        INSERT OR REPLACE INTO campaigns (slug, name, start_date, end_date, target_revenue, status, repo, module, persona_slug, rationale)
+        INSERT INTO campaigns (slug, name, create_date, end_date, target_revenue, status, repo, module, persona_slug, rationale)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (camp.slug, camp.name, camp.start_date, camp.end_date, camp.target_revenue, camp.status, camp.repo, camp.module, camp.persona_slug, camp.rationale))
+        ON CONFLICT(slug) DO UPDATE SET
+            name = excluded.name,
+            end_date = excluded.end_date,
+            target_revenue = excluded.target_revenue,
+            status = excluded.status,
+            repo = excluded.repo,
+            module = excluded.module,
+            persona_slug = excluded.persona_slug,
+            rationale = excluded.rationale
+    """, (camp.slug, camp.name, created_date, camp.end_date, camp.target_revenue, camp.status, camp.repo, camp.module, camp.persona_slug, camp.rationale))
     conn.commit()
+    c.execute("SELECT * FROM campaigns WHERE slug = ?", (camp.slug,))
+    stored = dict(c.fetchone())
     conn.close()
     export_tasks_json()
-    return {"status": "ok", "campaign": camp.dict()}
+    return {"status": "ok", "campaign": stored}
 
 class CampaignUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: Optional[str] = None
-    start_date: Optional[str] = None
     end_date: Optional[str] = None
     target_revenue: Optional[float] = None
     status: Optional[str] = None
@@ -531,7 +580,7 @@ class CampaignUpdate(BaseModel):
     persona_slug: Optional[str] = None
     rationale: Optional[str] = None
 
-@app.put("/api/campaigns/{slug}", tags=["Campaigns"], summary="Update campaign fields including target value")
+@app.put("/api/campaigns/{slug}", tags=["Campaigns"], summary="Update campaign fields (create_date is immutable)")
 def update_campaign(slug: str, update: CampaignUpdate):
     conn = get_connection()
     c = conn.cursor()
@@ -550,7 +599,6 @@ def update_campaign(slug: str, update: CampaignUpdate):
     c.execute("""
         UPDATE campaigns
         SET name = ?,
-            start_date = ?,
             end_date = ?,
             target_revenue = ?,
             status = ?,
@@ -561,7 +609,6 @@ def update_campaign(slug: str, update: CampaignUpdate):
         WHERE slug = ?
     """, (
         update.name if update.name is not None else cur["name"],
-        update.start_date if update.start_date is not None else cur["start_date"],
         update.end_date if update.end_date is not None else cur["end_date"],
         new_target,
         update.status if update.status is not None else cur["status"],
@@ -593,50 +640,34 @@ def update_campaign_target(slug: str, update: CampaignTargetUpdate):
     conn.close()
     return {"status": "ok", "campaign_slug": slug, "target_revenue": update.target_revenue}
 
-@app.post("/api/campaigns/{slug}/agree")
-def agree_campaign(slug: str):
+def _set_campaign_status(slug: str, status: str) -> dict:
+    """Update a campaign's lifecycle status and re-sync exported tasks.json."""
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT * FROM campaigns WHERE slug = ?", (slug,))
-    row = c.fetchone()
-    if not row:
+    c.execute("SELECT 1 FROM campaigns WHERE slug = ?", (slug,))
+    if not c.fetchone():
         conn.close()
         raise HTTPException(status_code=404, detail="Campaign not found")
-    c.execute("UPDATE campaigns SET status = 'active' WHERE slug = ?", (slug,))
+    c.execute("UPDATE campaigns SET status = ? WHERE slug = ?", (status, slug))
     conn.commit()
     conn.close()
     export_tasks_json()
-    return {"status": "active", "campaign_slug": slug}
+    return {"status": status, "campaign_slug": slug}
+
+
+@app.post("/api/campaigns/{slug}/agree")
+def agree_campaign(slug: str):
+    return _set_campaign_status(slug, "active")
+
 
 @app.post("/api/campaigns/{slug}/disagree")
 def disagree_campaign(slug: str):
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("SELECT * FROM campaigns WHERE slug = ?", (slug,))
-    row = c.fetchone()
-    if not row:
-        conn.close()
-        raise HTTPException(status_code=404, detail="Campaign not found")
-    c.execute("UPDATE campaigns SET status = 'disagreed' WHERE slug = ?", (slug,))
-    conn.commit()
-    conn.close()
-    export_tasks_json()
-    return {"status": "disagreed", "campaign_slug": slug}
+    return _set_campaign_status(slug, "disagreed")
+
 
 @app.post("/api/campaigns/{slug}/complete")
 def complete_campaign(slug: str):
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("SELECT * FROM campaigns WHERE slug = ?", (slug,))
-    row = c.fetchone()
-    if not row:
-        conn.close()
-        raise HTTPException(status_code=404, detail="Campaign not found")
-    c.execute("UPDATE campaigns SET status = 'completed' WHERE slug = ?", (slug,))
-    conn.commit()
-    conn.close()
-    export_tasks_json()
-    return {"status": "completed", "campaign_slug": slug}
+    return _set_campaign_status(slug, "completed")
 
 # ---------------------------------------------------------
 # Visual Dashboard UI
@@ -673,9 +704,7 @@ def dashboard(request: Request = None):
     db_personas = [dict(p) for p in c.fetchall()]
     persona_titles = {p["slug"]: p["title"] for p in db_personas}
     today = datetime.date.today().isoformat()
-    actions = [dict(r) for r in c.execute("SELECT * FROM active_actions ORDER BY time, id")]
-    num_pending_actions = len([a for a in actions if a.get("status") != "done"])
-    action_count_html = f'<span class="tab-count">{num_pending_actions}</span>' if num_pending_actions > 0 else ''
+    all_actions = [dict(r) for r in c.execute("SELECT * FROM active_actions ORDER BY time, id")]
     mission = c.execute("SELECT value FROM plan_meta WHERE key = 'mission'").fetchone()
 
     c.execute("SELECT * FROM persona_repo_actions ORDER BY id")
@@ -695,13 +724,23 @@ def dashboard(request: Request = None):
     campaign_map = {camp["slug"]: camp for camp in campaigns}
     campaign_names = {camp["slug"]: camp["name"] for camp in campaigns}
 
+    # Field Actions tab only shows independent tasks and tasks from active campaigns
+    # (hide proposed, completed, disagreed, and withdrawn campaign tasks).
+    actions = [
+        a for a in all_actions
+        if not a.get("campaign_slug")
+        or (campaign_map.get(a.get("campaign_slug")) or {}).get("status") == "active"
+    ]
+    num_pending_actions = len([a for a in actions if a.get("status") != "done"])
+    action_count_html = f'<span class="tab-count">{num_pending_actions}</span>' if num_pending_actions > 0 else ''
+
     inr = lambda v: f"₹{v:,.0f}"
 
-    # Build dropdown options for Campaign select
+    # Build dropdown options for Campaign select (Independent + agreed/active campaigns only)
     campaign_options = ['<option value="">No Campaign (Independent Action)</option>']
     for camp in campaigns:
-        c_st = camp.get("status", "proposed").upper()
-        campaign_options.append(f'<option value="{camp["slug"]}">{camp["name"]} [{c_st}]</option>')
+        if camp.get("status") == "active":
+            campaign_options.append(f'<option value="{camp["slug"]}">{camp["name"]} [ACTIVE]</option>')
     campaign_select_options_html = "\n".join(campaign_options)
 
     # Performance counts & summary cards (displayed on Field Actions tab)
@@ -762,8 +801,8 @@ def dashboard(request: Request = None):
     # Build Grouped Actions View: Relate field actions to campaigns
     grouped_cards = []
 
-    # 1. Feature campaigns that have field actions or are active
-    featured_campaigns = [c for c in campaigns if c.get("status") == "active" or c["slug"] in campaigns_with_actions]
+    # 1. Feature only active campaigns in Field Actions
+    featured_campaigns = [c for c in campaigns if c.get("status") == "active"]
 
     for camp in featured_campaigns:
         c_slug = camp["slug"]
@@ -816,9 +855,15 @@ def dashboard(request: Request = None):
               <span class="text-xs text-slate-400 bg-slate-900/80 px-2 py-0.5 rounded border border-slate-800 font-mono"><i class="fa-solid fa-code-branch text-[10px] text-cyan-400 mr-1"></i>{repo_info}</span>
             </div>
             <div class="flex items-center gap-3">
+              <span class="text-[11px] font-mono text-slate-400 bg-slate-900/70 px-2.5 py-1 rounded-lg border border-slate-800">
+                Created: {camp.get('create_date') or '—'} · End: {camp.get('end_date') or '—'}
+              </span>
               <span class="text-xs font-bold text-slate-300 bg-slate-900/90 px-3 py-1 rounded-lg border border-slate-800">
                 Target: <span class="text-emerald-400 font-mono">{target_disp}</span>
               </span>
+              <button class="px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 rounded-lg text-[11px] font-bold transition cursor-pointer" onclick="restoreProposed('{c_slug}', '#actions')" title="Restore status to proposed">
+                ↺ Reset to Proposed
+              </button>
             </div>
           </div>
 
@@ -840,7 +885,9 @@ def dashboard(request: Request = None):
           <div class="timeline mt-3.5 bg-slate-950/40 rounded-xl px-4 py-2 border border-slate-800/60">
             <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider my-1.5 flex items-center justify-between">
               <span class="flex items-center gap-1.5"><i class="fa-solid fa-list-check text-cyan-400"></i> Scheduled Campaign Field Actions ({c_total})</span>
-              <span class="text-[10px] text-slate-500 lowercase font-normal">ai-architected sequence</span>
+              <button class="px-2.5 py-1 bg-emerald-600/90 hover:bg-emerald-500 text-white rounded-md text-[11px] font-bold transition cursor-pointer flex items-center gap-1 normal-case" onclick="openAddActionForCampaign('{c_slug}')">
+                <i class="fa-solid fa-plus text-[10px]"></i> Add Task
+              </button>
             </div>
             {c_rows_html}
           </div>
@@ -948,7 +995,11 @@ def dashboard(request: Request = None):
             </div>
             """
         elif st == "active":
-            btn_markup = '<span class="badge-agreed">✓ Active Campaign</span> <button class="btn-disagree" onclick="completeCampaign(\'' + c_slug + '\')">✓ Mark Complete</button>'
+            btn_markup = (
+                '<span class="badge-agreed">✓ Active Campaign</span> '
+                f'<button class="btn-disagree" onclick="restoreProposed(\'{c_slug}\', \'#campaigns\')" title="Restore status to proposed">↺ Reset to Proposed</button> '
+                f'<button class="btn-disagree" onclick="completeCampaign(\'{c_slug}\')">✓ Mark Complete</button>'
+            )
         elif st == "completed":
             btn_markup = '<span class="badge-agreed" style="background:#16a34a">✓ Completed</span>'
         else:
@@ -968,12 +1019,15 @@ def dashboard(request: Request = None):
           <div class="prop-action">{rat}</div>
           <div class="prop-footer">
             <div class="prop-meta">
-              <span onclick="openEditCampaign(this)" data-slug="{c_slug}" data-target="{camp.get('target_revenue') or 0}" data-name="{c_name}" data-rationale="{rat}" data-start="{camp.get('start_date') or ''}" data-end="{camp.get('end_date') or ''}" style="cursor:pointer;" title="Click to edit campaign target">
+              <span onclick="openEditCampaign(this)" data-slug="{c_slug}" data-target="{camp.get('target_revenue') or 0}" data-name="{c_name}" data-rationale="{rat}" data-created="{camp.get('create_date') or ''}" data-end="{camp.get('end_date') or ''}" style="cursor:pointer;" title="Click to edit campaign target">
                 Financial Target: <b style="color:var(--accent-ink)">{target_disp}</b> <span style="font-size:11px;color:var(--muted)">✎</span>
+              </span>
+              <span style="margin-left:10px;font-size:11.5px;color:var(--muted);font-family:monospace">
+                Created: {camp.get('create_date') or '—'} · End: {camp.get('end_date') or '—'}
               </span>
             </div>
             {btn_markup}
-            <button class="btn-disagree" onclick="openEditCampaign(this)" data-slug="{c_slug}" data-target="{camp.get('target_revenue') or 0}" data-name="{c_name}" data-rationale="{rat}" data-start="{camp.get('start_date') or ''}" data-end="{camp.get('end_date') or ''}">✎ Edit Value</button>
+            <button class="btn-disagree" onclick="openEditCampaign(this)" data-slug="{c_slug}" data-target="{camp.get('target_revenue') or 0}" data-name="{c_name}" data-rationale="{rat}" data-created="{camp.get('create_date') or ''}" data-end="{camp.get('end_date') or ''}">✎ Edit Value</button>
           </div>
         </div>
         """
@@ -1005,10 +1059,6 @@ def dashboard(request: Request = None):
           <div>
             <label class="block text-[11px] font-semibold text-slate-400 mb-1">Name</label>
             <input id="new-campaign-name" type="text" placeholder="Campaign name" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 focus:outline-none focus:border-cyan-500" />
-          </div>
-          <div>
-            <label class="block text-[11px] font-semibold text-slate-400 mb-1">Start Date</label>
-            <input id="new-campaign-start" type="text" value="{today}" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 focus:outline-none focus:border-cyan-500 font-mono" />
           </div>
           <div>
             <label class="block text-[11px] font-semibold text-slate-400 mb-1">End Date</label>
@@ -1054,10 +1104,10 @@ def dashboard(request: Request = None):
               <label class="block text-[11px] font-semibold text-slate-400 mb-1">Campaign Name</label>
               <input id="edit-campaign-name" type="text" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 focus:outline-none focus:border-cyan-500" />
             </div>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="grid grid-cols-2 gap-3 items-center">
               <div>
-                <label class="block text-[11px] font-semibold text-slate-400 mb-1">Start Date</label>
-                <input id="edit-campaign-start" type="text" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-xs text-slate-100 focus:outline-none focus:border-cyan-500 font-mono" />
+                <div class="text-[11px] font-semibold text-slate-400 mb-1">Create Date</div>
+                <div id="edit-campaign-create-date" class="px-3 py-2 bg-slate-900/40 border border-slate-800 rounded-lg text-xs text-slate-400 font-mono">—</div>
               </div>
               <div>
                 <label class="block text-[11px] font-semibold text-slate-400 mb-1">End Date</label>
@@ -1399,6 +1449,17 @@ async function disagreeCampaign(slug) {{
     location.reload();
   }}
 }}
+async function restoreProposed(slug, targetHash) {{
+  const r = await fetch(API_BASE + '/api/campaigns/' + encodeURIComponent(slug), {{
+    method: 'PUT',
+    headers: {{'Content-Type': 'application/json'}},
+    body: JSON.stringify({{status: 'proposed'}})
+  }});
+  if (r.ok) {{
+    location.hash = targetHash || '#campaigns';
+    location.reload();
+  }}
+}}
 async function completeCampaign(slug) {{
   const r = await fetch(API_BASE + '/api/campaigns/' + slug + '/complete', {{method: 'POST'}});
   if (r.ok) {{
@@ -1411,7 +1472,7 @@ function openEditCampaign(btn) {{
   document.getElementById('edit-campaign-amount').value = btn.dataset.target || 0;
   document.getElementById('edit-campaign-name').value = btn.dataset.name || '';
   document.getElementById('edit-campaign-rationale').value = btn.dataset.rationale || '';
-  document.getElementById('edit-campaign-start').value = btn.dataset.start || '';
+  document.getElementById('edit-campaign-create-date').textContent = btn.dataset.created || '—';
   document.getElementById('edit-campaign-end').value = btn.dataset.end || '';
   document.getElementById('edit-campaign-modal').style.display = 'flex';
 }}
@@ -1426,7 +1487,6 @@ async function saveCampaign() {{
   const amount = Number(document.getElementById('edit-campaign-amount').value);
   const name = document.getElementById('edit-campaign-name').value.trim();
   const rationale = document.getElementById('edit-campaign-rationale').value.trim();
-  const start_date = document.getElementById('edit-campaign-start').value.trim();
   const end_date = document.getElementById('edit-campaign-end').value.trim();
 
   if (!Number.isFinite(amount) || amount < 0) {{
@@ -1436,7 +1496,6 @@ async function saveCampaign() {{
   const payload = {{ target_revenue: amount }};
   if (name) payload.name = name;
   if (rationale) payload.rationale = rationale;
-  if (start_date) payload.start_date = start_date;
   if (end_date) payload.end_date = end_date;
 
   const r = await fetch(API_BASE + '/api/campaigns/' + encodeURIComponent(slug), {{
@@ -1461,7 +1520,6 @@ async function submitNewCampaign() {{
   const body = {{
     slug: document.getElementById('new-campaign-slug').value.trim(),
     name: document.getElementById('new-campaign-name').value.trim(),
-    start_date: document.getElementById('new-campaign-start').value.trim(),
     end_date: document.getElementById('new-campaign-end').value.trim(),
     target_revenue: Number(document.getElementById('new-campaign-target').value),
     persona_slug: document.getElementById('new-campaign-persona').value.trim() || null,
@@ -1528,6 +1586,16 @@ function toggleAddAction() {{
   if (el) {{
     el.style.display = el.style.display === 'none' ? 'block' : 'none';
     if (el.style.display === 'block') document.getElementById('new-action-task').focus();
+  }}
+}}
+function openAddActionForCampaign(slug) {{
+  const el = document.getElementById('add-action-box');
+  const sel = document.getElementById('new-action-campaign');
+  if (el) {{
+    el.style.display = 'block';
+    if (sel) sel.value = slug || '';
+    el.scrollIntoView({{ behavior: 'smooth', block: 'nearest' }});
+    document.getElementById('new-action-task').focus();
   }}
 }}
 async function submitNewAction() {{

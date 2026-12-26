@@ -28,9 +28,13 @@ class Inventory(Base):
     __tablename__ = "inventory"
     inventory_id = Column(Integer, primary_key=True, index=True)
     batch_id = Column(Integer, ForeignKey("batches.id"))
+    lot_item_id = Column(Integer, nullable=True)
     brand = Column(String)
     model = Column(String)
     serial = Column(String, unique=True)
+    specs = Column(Text, nullable=True)
+    custody = Column(String, nullable=True)
+    notes = Column(Text, nullable=True)
     description_for_ecommerce = Column(String, nullable=True)
     purchase_price = Column(Float)
     total_expenses = Column(Float, default=0.0)
@@ -42,6 +46,23 @@ class Inventory(Base):
     sale_id = Column(Integer, ForeignKey("sales.id"), nullable=True)
     batch = relationship("Batch", back_populates="items")
     sale_record = relationship("Sale", back_populates="items")
+    inspection_logs = relationship(
+        "InspectionLog",
+        back_populates="item",
+        cascade="all, delete-orphan",
+        order_by="InspectionLog.id.desc()",
+    )
+
+
+class InspectionLog(Base):
+    __tablename__ = "inspection_logs"
+    id = Column(Integer, primary_key=True, index=True)
+    inventory_id = Column(Integer, ForeignKey("inventory.inventory_id"), nullable=False)
+    log_date = Column(String, nullable=False)
+    test_area = Column(String, nullable=False)
+    comments = Column(Text, nullable=False)
+
+    item = relationship("Inventory", back_populates="inspection_logs")
 
 
 class Customer(Base):
@@ -119,6 +140,10 @@ with engine.connect() as _conn:
     for sql in [
         "ALTER TABLE customers ADD COLUMN vcard TEXT",
         "ALTER TABLE sales ADD COLUMN service_description VARCHAR",
+        "ALTER TABLE inventory ADD COLUMN lot_item_id INTEGER",
+        "ALTER TABLE inventory ADD COLUMN specs TEXT",
+        "ALTER TABLE inventory ADD COLUMN custody VARCHAR",
+        "ALTER TABLE inventory ADD COLUMN notes TEXT",
     ]:
         try:
             _conn.execute(text(sql))

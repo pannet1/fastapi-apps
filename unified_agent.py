@@ -92,7 +92,7 @@ def get_commercial_campaign_summary() -> Optional[Dict[str, Any]]:
             "slug": active_camp.get("slug"),
             "name": active_camp.get("name"),
             "target_revenue": float(active_camp.get("target_revenue") or 0.0),
-            "start_date": active_camp.get("start_date"),
+            "create_date": active_camp.get("create_date"),
             "end_date": active_camp.get("end_date"),
             "status": active_camp.get("status"),
             "persona_slug": active_camp.get("persona_slug"),

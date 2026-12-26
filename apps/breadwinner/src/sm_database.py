@@ -37,7 +37,7 @@ def init_db():
     CREATE TABLE IF NOT EXISTS campaigns (
         slug TEXT PRIMARY KEY,
         name TEXT NOT NULL,
-        start_date TEXT NOT NULL,
+        create_date TEXT NOT NULL,
         end_date TEXT NOT NULL,
         target_revenue INTEGER NOT NULL,
         status TEXT NOT NULL DEFAULT 'proposed',
@@ -46,6 +46,16 @@ def init_db():
         persona_slug TEXT,
         rationale TEXT
     )
+    """)
+
+    # Enforce immutability of campaign create_date once created
+    cursor.execute("""
+    CREATE TRIGGER IF NOT EXISTS prevent_campaign_create_date_update
+    BEFORE UPDATE OF create_date ON campaigns
+    WHEN NEW.create_date != OLD.create_date
+    BEGIN
+        SELECT RAISE(ABORT, 'Campaign create_date is immutable once created');
+    END;
     """)
 
     # 3. Persona Repo Actions & Objectives

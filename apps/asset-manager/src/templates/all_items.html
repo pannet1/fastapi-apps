@@ -3,74 +3,252 @@
 {% block title %}Inventory Listing • Asset Manager{% endblock %}
 
 {% block content %}
-<div class="glass-card rounded-2xl border border-slate-800 shadow-xl overflow-hidden mb-8">
-    <!-- Header -->
-    <div class="p-6 bg-slate-900 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-            <h2 class="text-xl font-bold text-white flex items-center gap-2.5">
-                <span class="p-2 bg-indigo-500/10 text-indigo-400 rounded-lg text-sm border border-indigo-500/20">
-                    <i class="fa-solid fa-laptop"></i>
-                </span>
-                Global Inventory ({{ items|length }})
-            </h2>
-            <p class="text-xs text-slate-400 mt-1">Full registry of laptops, status tracking, and selling prices.</p>
+<div class="space-y-6 mb-8">
+    {% if error %}
+    <div class="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-semibold">
+        {{ error }}
+    </div>
+    {% endif %}
+
+    <!-- Collapsible Add Item Card -->
+    <div id="add-item-panel" class="hidden glass-card rounded-2xl border border-indigo-500/30 shadow-xl p-6">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-plus text-indigo-400"></i> Add New Inventory Unit
+            </h3>
+            <button type="button" onclick="document.getElementById('add-item-panel').classList.add('hidden')"
+                    class="text-xs text-slate-400 hover:text-white">
+                Close
+            </button>
         </div>
-        <div class="flex items-center gap-2">
-            <a href="/batch" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-sm">
-                + New Batch
-            </a>
-        </div>
+        {% if batches %}
+        <form action="/save-inventory" method="post" class="space-y-4">
+            <input type="hidden" name="next_url" value="/all-items">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Batch</label>
+                    <select name="batch_pk" required class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+                        {% for b in batches %}
+                        <option value="{{ b.id }}">#{{ b.id }} • {{ b.supplier_name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Brand *</label>
+                    <input type="text" name="brand" required placeholder="Dell / Apple / Lenovo"
+                           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Model *</label>
+                    <input type="text" name="model" required placeholder="ThinkPad T580"
+                           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Serial *</label>
+                    <input type="text" name="serial" required placeholder="Serial / Tag"
+                           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-cyan-400 font-mono">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Sheet / Lot ID</label>
+                    <input type="number" name="lot_item_id" placeholder="e.g. 42"
+                           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Status</label>
+                    <select name="status" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-semibold">
+                        <option value="In-Stock">In-Stock</option>
+                        <option value="Servicing">Servicing</option>
+                        <option value="Ready">Ready</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Purchase Cost (₹)</label>
+                    <input type="number" step="0.01" name="purchase_price" value="0" required
+                           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Margin (₹ or %)</label>
+                    <input type="text" name="profit" value="25%" required
+                           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Target Selling Price / DP (₹)</label>
+                    <input type="number" step="0.01" name="selling_price" placeholder="Auto if blank"
+                           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-emerald-400 font-mono">
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Custody / Location</label>
+                    <input type="text" name="custody" placeholder="In Hand / Person name"
+                           class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Specs (Flexible)</label>
+                    <textarea name="specs" rows="2" placeholder="CPU: i5-1135G7 | RAM: 8GB | Storage: 256GB SSD | Adaptor: Yes"
+                              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono"></textarea>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Condition / Fault Notes</label>
+                    <textarea name="notes" rows="2" placeholder="Tested OK / Battery issue / etc."
+                              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"></textarea>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-400 mb-1">Ecommerce Description</label>
+                    <textarea name="description" rows="2" placeholder="Optional listing summary"
+                              class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"></textarea>
+                </div>
+            </div>
+            <div class="flex justify-end">
+                <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition">
+                    Save Unit
+                </button>
+            </div>
+        </form>
+        {% else %}
+        <p class="text-xs text-slate-400">Create a batch first in <a href="/batch" class="text-cyan-400 underline">Batches</a> before adding items.</p>
+        {% endif %}
     </div>
 
-    <!-- Table -->
-    <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs">
-            <thead class="bg-slate-950 text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800">
-                <tr>
-                    <th class="py-3.5 px-4 font-mono w-16">ID</th>
-                    <th class="py-3.5 px-4">Brand / Model</th>
-                    <th class="py-3.5 px-4 font-mono">Serial</th>
-                    <th class="py-3.5 px-4">Batch</th>
-                    <th class="py-3.5 px-4 text-right">Selling Price</th>
-                    <th class="py-3.5 px-4 text-center">Status</th>
-                    <th class="py-3.5 px-4 text-right">Action</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-800/60">
-                {% for item in items %}
-                <tr class="hover:bg-slate-800/40 transition">
-                    <td class="py-3 px-4 font-mono text-slate-500 font-bold">#{{ item.inventory_id }}</td>
-                    <td class="py-3 px-4 text-slate-200">
-                        <strong class="text-white">{{ item.brand }}</strong> {{ item.model }}
-                    </td>
-                    <td class="py-3 px-4 font-mono text-cyan-400 bg-slate-950/40 rounded">{{ item.serial }}</td>
-                    <td class="py-3 px-4">
-                        <a href="/add-items/{{ item.batch_id }}" class="text-indigo-400 hover:underline font-mono text-[11px]">
-                            Batch #{{ item.batch_id }}
-                        </a>
-                    </td>
-                    <td class="py-3 px-4 text-right font-mono font-bold text-emerald-400">
-                        ₹{{ item.selling_price or '0.00' }}
-                    </td>
-                    <td class="py-3 px-4 text-center">
-                        <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase font-mono border
-                            {% if item.status == 'Ready' or item.status == 'In-Stock' %}bg-emerald-500/10 text-emerald-400 border-emerald-500/20
-                            {% elif item.status == 'Servicing' %}bg-amber-500/10 text-amber-400 border-amber-500/20
-                            {% elif item.status == 'Sold' %}bg-rose-500/10 text-rose-400 border-rose-500/20
-                            {% else %}bg-slate-700/30 text-slate-400 border-slate-600/30{% endif %}">
-                            {{ item.status }}
-                        </span>
-                    </td>
-                    <td class="py-3 px-4 text-right">
-                        <a href="/edit-item/{{ item.inventory_id }}"
-                           class="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold border border-slate-700 transition">
-                            <i class="fa-solid fa-pen-to-square text-[10px]"></i> Edit
-                        </a>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+    <div class="glass-card rounded-2xl border border-slate-800 shadow-xl overflow-hidden">
+        <!-- Header -->
+        <div class="p-6 bg-slate-900 border-b border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+                <h2 class="text-xl font-bold text-white flex items-center gap-2.5">
+                    <span class="p-2 bg-indigo-500/10 text-indigo-400 rounded-lg text-sm border border-indigo-500/20">
+                        <i class="fa-solid fa-laptop"></i>
+                    </span>
+                    Global Inventory ({{ items|length }})
+                </h2>
+                <p class="text-xs text-slate-400 mt-1">Full registry of laptops, hardware specs, custody, status tracking, and selling prices.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <form action="/all-items" method="get" class="flex flex-wrap items-center gap-2">
+                    {% if selected_status and selected_status != 'All' %}
+                    <input type="hidden" name="status" value="{{ selected_status }}">
+                    {% endif %}
+                    <input type="text" name="q" value="{{ q }}" placeholder="Search model, serial, custody..."
+                           class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500">
+                    <select name="sort" onchange="this.form.submit()"
+                            class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                        <option value="" {% if not sort %}selected{% endif %}>Sort: Newest</option>
+                        <option value="status_asc,profit_desc" {% if sort == 'status_asc,profit_desc' %}selected{% endif %}>Status + Profit (Ready &amp; High Profit)</option>
+                        <option value="status_asc" {% if sort == 'status_asc' %}selected{% endif %}>Status: Ready → Servicing → Sold</option>
+                        <option value="status_desc" {% if sort == 'status_desc' %}selected{% endif %}>Status: Sold → Servicing → Ready</option>
+                        <option value="status_az" {% if sort == 'status_az' %}selected{% endif %}>Status: A → Z</option>
+                        <option value="status_za" {% if sort == 'status_za' %}selected{% endif %}>Status: Z → A</option>
+                        <option value="profit_desc" {% if sort == 'profit_desc' %}selected{% endif %}>Profit: High → Low</option>
+                        <option value="profit_asc" {% if sort == 'profit_asc' %}selected{% endif %}>Profit: Low → High</option>
+                    </select>
+                    <button type="submit" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold border border-slate-700">
+                        Search
+                    </button>
+                </form>
+                <button type="button" onclick="document.getElementById('add-item-panel').classList.toggle('hidden')"
+                        class="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-sm">
+                    + Add Item
+                </button>
+                <a href="/batch" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-sm">
+                    Batches
+                </a>
+            </div>
+        </div>
+
+        <!-- Status Filter Tabs -->
+        <div class="px-6 py-3 bg-slate-950/60 border-b border-slate-800 flex flex-wrap items-center gap-2 text-xs">
+            {% for st in ['All', 'Ready', 'Servicing', 'In-Stock', 'Sold'] %}
+            <a href="/all-items?status={{ st }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if sort %}&sort={{ sort|urlencode }}{% endif %}"
+               class="px-3 py-1 rounded-lg font-semibold transition border
+               {% if selected_status == st %}bg-indigo-600 text-white border-indigo-500
+               {% else %}bg-slate-900 text-slate-400 border-slate-800 hover:text-white{% endif %}">
+                {{ st }} ({{ status_counts.get(st, 0) }})
+            </a>
+            {% endfor %}
+        </div>
+
+        <!-- Table -->
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+                <thead class="bg-slate-950 text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800">
+                    <tr>
+                        <th class="py-3.5 px-4 font-mono w-16">ID</th>
+                        <th class="py-3.5 px-4">Device</th>
+                        <th class="py-3.5 px-4 font-mono">Serial</th>
+                        <th class="py-3.5 px-4">Notes</th>
+                        <th class="py-3.5 px-4">Batch</th>
+                        <th class="py-3.5 px-4 text-right">Price</th>
+                        <th class="py-3.5 px-4 text-center">
+                            <span class="inline-flex items-center gap-1 justify-center">
+                                <a href="/all-items?status={{ selected_status|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}&sort={{ sort_ui.toggle_status }}"
+                                   class="inline-flex items-center gap-1 hover:text-white transition">
+                                    <span>Status</span>
+                                    {% if sort_ui.status_priority %}<span class="text-[10px] text-indigo-400">{{ sort_ui.status_priority }}</span>{% endif %}
+                                    <i class="fa-solid {% if sort_ui.status_tok == 'status_asc' %}fa-sort-up text-indigo-400{% elif sort_ui.status_tok == 'status_desc' %}fa-sort-down text-indigo-400{% else %}fa-sort text-slate-600{% endif %}"></i>
+                                </a>
+                                {% if sort_ui.status_tok %}
+                                <a href="/all-items?status={{ selected_status|urlencode }}{% if q %}&q={{ q|urlencode }}{% endif %}{% if sort_ui.clear_status %}&sort={{ sort_ui.clear_status }}{% endif %}"
+                                   class="text-slate-500 hover:text-rose-400 text-[10px] px-1" title="Clear Status sort">×</a>
+                                {% endif %}
+                            </span>
+                        </th>
+                        <th class="py-3.5 px-4 text-right">Action</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/60">
+                    {% for item in items %}
+                    <tr class="hover:bg-slate-800/40 transition">
+                        <td class="py-3 px-4 font-mono text-slate-400 font-bold">
+                            #{{ item.inventory_id }}
+                            {% if item.lot_item_id %}<div class="text-[10px] text-slate-500">Lot #{{ item.lot_item_id }}</div>{% endif %}
+                        </td>
+                        <td class="py-3 px-4 text-slate-200 max-w-sm">
+                            <div><strong class="text-white">{{ item.brand }}</strong> {{ item.model }}</div>
+                            <div class="text-[11px] text-slate-400 mt-0.5 whitespace-pre-line">{{ item.specs or item.description_for_ecommerce or '—' }}</div>
+                        </td>
+                        <td class="py-3 px-4 font-mono text-cyan-400">{{ item.serial }}</td>
+                        <td class="py-3 px-4 text-slate-300 max-w-xs">
+                            {% if item.custody %}<div class="text-[11px] font-semibold text-amber-300">{{ item.custody }}</div>{% endif %}
+                            {% if item.notes %}<div class="text-[11px] text-slate-400">{{ item.notes }}</div>{% endif %}
+                            {% if not item.custody and not item.notes %}<span class="text-slate-600">—</span>{% endif %}
+                        </td>
+                        <td class="py-3 px-4">
+                            <a href="/add-items/{{ item.batch_id }}" class="text-indigo-400 hover:underline font-mono text-[11px]">
+                                Batch #{{ item.batch_id }}
+                            </a>
+                        </td>
+                        <td class="py-3 px-4 text-right font-mono font-bold text-emerald-400">
+                            ₹{{ "{:,.2f}".format(item.selling_price or 0) }}
+                        </td>
+                        <td class="py-3 px-4 text-center">
+                            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase font-mono border
+                                {% if item.status == 'Ready' or item.status == 'In-Stock' %}bg-emerald-500/10 text-emerald-400 border-emerald-500/20
+                                {% elif item.status == 'Servicing' %}bg-amber-500/10 text-amber-400 border-amber-500/20
+                                {% elif item.status == 'Sold' %}bg-rose-500/10 text-rose-400 border-rose-500/20
+                                {% else %}bg-slate-700/30 text-slate-400 border-slate-600/30{% endif %}">
+                                {{ item.status }}
+                            </span>
+                        </td>
+                        <td class="py-3 px-4 text-right whitespace-nowrap">
+                            <a href="/edit-item/{{ item.inventory_id }}"
+                               class="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold border border-slate-700 transition">
+                                <i class="fa-solid fa-pen-to-square text-[10px]"></i> Edit
+                            </a>
+                            {% if item.status != 'Sold' and item.sale_id is none %}
+                            <form action="/delete-item/{{ item.inventory_id }}" method="post" class="inline ml-1"
+                                  onsubmit="return confirm('Delete {{ item.brand }} {{ item.model }}?')">
+                                <input type="hidden" name="next_url" value="/all-items">
+                                <button type="submit"
+                                        class="inline-flex items-center gap-1 px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-lg text-xs font-semibold border border-rose-500/20 transition">
+                                    <i class="fa-solid fa-trash text-[10px]"></i>
+                                </button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 {% endblock %}

@@ -79,14 +79,29 @@ def agent_inventory(
             {
                 "inventory_id": item.inventory_id,
                 "batch_id": item.batch_id,
+                "lot_item_id": item.lot_item_id,
                 "brand": item.brand,
                 "model": item.model,
                 "serial": item.serial,
+                "specs": item.specs,
+                "custody": item.custody,
+                "notes": item.notes,
+                "description": item.description_for_ecommerce,
                 "purchase_price": item.purchase_price,
+                "total_expenses": item.total_expenses,
                 "selling_price": item.selling_price,
                 "intended_profit": item.intended_profit,
                 "status": item.status,
                 "sale_id": item.sale_id,
+                "inspection_logs": [
+                    {
+                        "id": log.id,
+                        "date": log.log_date,
+                        "test": log.test_area,
+                        "comments": log.comments,
+                    }
+                    for log in item.inspection_logs
+                ],
             }
             for item in items
         ],
@@ -146,6 +161,11 @@ class InventoryInput(BaseModel):
     batch_id: Optional[int] = None
     selling_price: Optional[float] = None
     description: Optional[str] = None
+    lot_item_id: Optional[int] = None
+    specs: Optional[str] = None
+    custody: Optional[str] = None
+    notes: Optional[str] = None
+    status: Optional[str] = "In-Stock"
 
 
 @app.post("/api/agent/inventory")
@@ -161,6 +181,11 @@ def api_add_inventory(payload: InventoryInput, db: Session = Depends(get_db)):
         batch_id=payload.batch_id,
         selling_price=payload.selling_price,
         description=payload.description,
+        lot_item_id=payload.lot_item_id,
+        specs=payload.specs,
+        custody=payload.custody,
+        notes=payload.notes,
+        status=payload.status or "In-Stock",
     )
     return res
 

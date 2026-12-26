@@ -140,6 +140,11 @@ def add_inventory_item(
     batch_id: Optional[int] = None,
     selling_price: Optional[float] = None,
     description: Optional[str] = None,
+    lot_item_id: Optional[int] = None,
+    specs: Optional[str] = None,
+    custody: Optional[str] = None,
+    notes: Optional[str] = None,
+    status: str = "In-Stock",
 ) -> Dict[str, Any]:
     """Adds a new inventory item with auto-calculated selling price."""
     if not batch_id:
@@ -164,14 +169,28 @@ def add_inventory_item(
             calc_profit = purchase_price * 0.20
         selling_price = round(purchase_price + calc_profit, 2)
 
+    extra_updates = {
+        "lot_item_id": lot_item_id,
+        "specs": specs,
+        "custody": custody,
+        "notes": notes,
+    }
+
     # Check for existing serial to remain idempotent
     existing = db.query(Inventory).filter(Inventory.serial == serial.strip()).first()
     if existing:
+        existing.brand = brand.strip()
+        existing.model = model.strip()
         existing.purchase_price = round(float(purchase_price), 2)
         existing.intended_profit = str(profit)
         existing.selling_price = round(float(selling_price), 2)
-        if description:
+        if description is not None:
             existing.description_for_ecommerce = description
+        for attr, val in extra_updates.items():
+            if val is not None:
+                setattr(existing, attr, val)
+        if status:
+            existing.status = status
         db.commit()
         db.refresh(existing)
         return {
@@ -186,14 +205,18 @@ def add_inventory_item(
 
     item = Inventory(
         batch_id=batch_id,
+        lot_item_id=lot_item_id,
         brand=brand.strip(),
         model=model.strip(),
         serial=serial.strip(),
+        specs=specs,
+        custody=custody,
+        notes=notes,
         purchase_price=round(float(purchase_price), 2),
         intended_profit=str(profit),
         selling_price=round(float(selling_price), 2),
         description_for_ecommerce=description,
-        status="In-Stock",
+        status=status or "In-Stock",
     )
     db.add(item)
     db.commit()
