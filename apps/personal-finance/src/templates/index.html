@@ -60,22 +60,26 @@
     </a>
 </div>
 
-<!-- Envelope Cards Grid -->
-<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-    {% for cat, budget in budgets.items() %}
-    {% set is_income = (cat|lower in income_categories or cat|lower == 'income') %}
+{% macro envelope_card(cat, budget, is_income) %}
     {% set actual = report.get(cat, 0) %}
     {% set all_time_actual = all_time_report.get(cat, 0) %}
     {% set percent = (actual / budget * 100) if budget > 0 else 0 %}
     {% set is_over = actual > budget %}
     {% set is_target_met = actual >= budget %}
 
-    <div class="glass-card rounded-2xl p-6 flex flex-col justify-between border border-slate-800 transition hover:-translate-y-0.5 hover:shadow-xl">
+    <div class="glass-card rounded-2xl p-6 flex flex-col justify-between border border-l-4 transition hover:-translate-y-0.5 hover:shadow-xl {% if is_income %}border-emerald-500/25 border-l-emerald-500{% else %}border-slate-800 border-l-rose-500/70{% endif %}">
         <div>
-            <!-- Category Title & Badge -->
-            <div class="flex items-center justify-between mb-4">
-                <h3 class="text-base font-bold text-white tracking-tight">{{ cat }}</h3>
-                <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full font-mono border
+            <!-- Category Title, Type Pill & Percentage Badge -->
+            <div class="flex items-center justify-between gap-2 mb-4">
+                <div class="flex items-center gap-2 min-w-0">
+                    <h3 class="text-base font-bold text-white tracking-tight truncate">{{ cat }}</h3>
+                    <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border inline-flex items-center gap-1 shrink-0
+                        {% if is_income %}bg-emerald-500/15 text-emerald-300 border-emerald-500/30{% else %}bg-rose-500/15 text-rose-300 border-rose-500/30{% endif %}">
+                        <i class="fa-solid {% if is_income %}fa-arrow-up-long{% else %}fa-arrow-down-long{% endif %} text-[9px]"></i>
+                        {% if is_income %}(+) Income{% else %}(-) Expense{% endif %}
+                    </span>
+                </div>
+                <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full font-mono border shrink-0
                     {% if is_income %}
                         {% if is_target_met %}bg-emerald-500/10 text-emerald-400 border-emerald-500/20
                         {% elif percent >= 50 %}bg-cyan-500/10 text-cyan-400 border-cyan-500/20
@@ -154,7 +158,32 @@
             </a>
         </div>
     </div>
-    {% endfor %}
+{% endmacro %}
+
+<!-- Income Envelopes -->
+<div class="mb-8">
+    <div class="flex items-center gap-2 mb-3">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+        <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-400">Income Envelopes (+)</h3>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {% for cat, budget in budgets.items() if (cat|lower in income_categories or cat|lower == 'income') %}
+            {{ envelope_card(cat, budget, true) }}
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Expense Envelopes -->
+<div>
+    <div class="flex items-center gap-2 mb-3">
+        <span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
+        <h3 class="text-xs font-bold uppercase tracking-wider text-rose-400">Expense Envelopes (-)</h3>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {% for cat, budget in budgets.items() if not (cat|lower in income_categories or cat|lower == 'income') %}
+            {{ envelope_card(cat, budget, false) }}
+        {% endfor %}
+    </div>
 </div>
 
 {% if uncat_count > 0 %}
