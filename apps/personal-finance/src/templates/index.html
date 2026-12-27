@@ -53,7 +53,7 @@
     <div>
         <span class="text-xs uppercase font-bold text-emerald-400 tracking-wider block">Current (Real) Balance</span>
         <h2 class="text-3xl font-black text-white mt-1 font-mono">₹{{ "{:,.2f}".format(current_balance|default(0)) }}</h2>
-        <p class="text-xs text-slate-400 mt-1 font-mono">Opening balance ₹{{ "{:,.2f}".format(opening_balance|default(0)) }} + credits ₹{{ "{:,.2f}".format(total_credits|default(0)) }} - debits ₹{{ "{:,.2f}".format(total_debits|default(0)) }} = current balance ₹{{ "{:,.2f}".format(current_balance|default(0)) }}</p>
+        <p class="text-xs text-slate-400 mt-1">Opening balance ₹{{ "{:,.2f}".format(opening_balance|default(0)) }} + credits ₹{{ "{:,.2f}".format(total_credits|default(0)) }} - debits ₹{{ "{:,.2f}".format(total_debits|default(0)) }}</p>
     </div>
     <a href="/settings" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold border border-slate-700 transition">
         Set Opening Balance
