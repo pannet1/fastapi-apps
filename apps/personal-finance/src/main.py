@@ -813,6 +813,8 @@ async def index(
             "today_date": datetime.now().strftime("%Y-%m-%d"),
             "nav": nav,
             "opening_balance": round(float(opening_balance_val), 2),
+            "total_credits": round(float(all_credits), 2),
+            "total_debits": round(float(all_debits), 2),
             "current_balance": current_balance_val,
             "real_balance": current_balance_val,
         },
