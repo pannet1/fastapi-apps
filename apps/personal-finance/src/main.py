@@ -640,13 +640,15 @@ async def index(
         available_periods.sort(key=lambda x: (x["year"], x["month"]), reverse=True)
 
     # Compute all-time totals across all master transactions
+    df["Debit"] = pd.to_numeric(df["Debit"], errors="coerce").fillna(0)
+    df["Credit"] = pd.to_numeric(df["Credit"], errors="coerce").fillna(0)
     all_time_report = {}
     for cat in budgets.keys():
         cat_all = df[df["Category"].astype(str).str.strip().str.lower() == str(cat).strip().lower()]
         if is_income_category(cat):
             all_time_report[cat] = float(cat_all["Credit"].sum() - cat_all["Debit"].sum())
         else:
-            all_time_report[cat] = float(cat_all["Debit"].sum())
+            all_time_report[cat] = float(cat_all["Debit"].sum() - cat_all["Credit"].sum())
 
     # Determine period selection:
     # 1. period="all" -> All Time statement total
@@ -775,8 +777,8 @@ async def index(
             # For Income envelope, net earned = Inflow Credit - Outflow Debit
             actual_report[cat] = float(cat_df["Credit"].sum() - cat_df["Debit"].sum())
         else:
-            # For Expense envelopes (Business, Home, etc.), spendings are Debits
-            actual_report[cat] = float(cat_df["Debit"].sum())
+            # For Expense envelopes (Business, Home, etc.), net spendings = Outflow Debit - Inflow Credit
+            actual_report[cat] = float(cat_df["Debit"].sum() - cat_df["Credit"].sum())
 
     # Uncategorized spending check for this active view
     uncat_mask = (

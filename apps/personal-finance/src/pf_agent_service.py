@@ -260,10 +260,9 @@ def get_personal_finance_summary(
                 "status": "above_target" if actual >= budget_val else "below_target",
             })
         else:
-            # Expense spending = Debit
-            actual = float(cat_df["Debit"].sum())
-            if actual > 0:
-                total_expenses += actual
+            # Expense spending = Debit - Credit (credits in an expense category reduce the expense)
+            actual = float(cat_df["Debit"].sum() - cat_df["Credit"].sum())
+            total_expenses += actual
             variance = round(budget_val - actual, 2)
             pct_used = round((actual / budget_val * 100), 1) if budget_val > 0 else (100.0 if actual > 0 else 0.0)
 

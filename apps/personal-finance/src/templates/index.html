@@ -101,7 +101,7 @@
                         {% elif percent > 85 %}bg-gradient-to-r from-amber-500 to-amber-600
                         {% else %}bg-gradient-to-r from-emerald-500 to-teal-400{% endif %}
                     {% endif %}"
-                    style="width: {{ [percent, 100]|min }}%;">
+                    style="width: {{ [0, [percent, 100]|min]|max }}%;">
                 </div>
             </div>
 
