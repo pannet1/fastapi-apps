@@ -19,16 +19,20 @@
     "budget": 5000.0,
     "is_income": 0
   },
-  "Income": {
-    "budget": 30000.0,
-    "is_income": 1
-  },
   "Equities": {
     "budget": 2000.0,
     "is_income": 1
   },
   "Loans": {
     "budget": 1600.0,
+    "is_income": 0
+  },
+  "adhoc": {
+    "budget": 0.0,
+    "is_income": 0
+  },
+  "lifestyle": {
+    "budget": 2000.0,
     "is_income": 0
   }
 }
